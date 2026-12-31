@@ -1185,3 +1185,20 @@ func TestAntigravityAgent_InPlaceUpgradeIsProbedAgain(t *testing.T) {
 		t.Fatalf("upgraded agy argv %q, want stdin delivery flags", joined)
 	}
 }
+
+func TestAntigravityParser_CapturesInitModel(t *testing.T) {
+	stream := `
+{"event": "init", "conversation_id": "conv-neon", "init": {"model": "gemini-4-neon-high", "cwd": "/tmp"}}
+{"event": "result", "result": {"conversation_id": "conv-neon", "status": "SUCCESS", "response": "OK"}}
+`
+	p := &antigravityParser{}
+	if err := p.parse(context.Background(), bytes.NewBufferString(stream)); err != nil {
+		t.Fatalf("parse() error = %v", err)
+	}
+	if p.model != "gemini-4-neon-high" {
+		t.Fatalf("p.model = %q, want %q", p.model, "gemini-4-neon-high")
+	}
+	if p.sessionID != "conv-neon" {
+		t.Fatalf("p.sessionID = %q, want %q", p.sessionID, "conv-neon")
+	}
+}

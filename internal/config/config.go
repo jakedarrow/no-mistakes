@@ -1897,14 +1897,13 @@ log_level: info
 
 # Model and reasoning effort per agent, in one common spelling (optional, global
 # only). no-mistakes maps these down to whatever the harness actually uses:
-# --model/--effort for claude and copilot, -m plus -c model_reasoning_effort for
-# codex, --model/--reasoning-effort for grok, --model/--thinking for pi, the
-# session-message body for opencode (its model needs the provider/model form),
-# acpx --model for cursor, devin, and acp:<target>, and agy --model for
-# antigravity (model only). Effort is one of
-# minimal, low, medium, high, xhigh, max; a harness rejects any level it does not
-# implement. rovodev exposes no mechanism no-mistakes can set, and antigravity
-# has none for effort, so agent_config is refused for them; agent_args_override
+# --model/--effort for claude, copilot, and antigravity, -m plus -c
+# model_reasoning_effort for codex, --model/--reasoning-effort for grok,
+# --model/--thinking for pi, the session-message body for opencode (its model
+# needs the provider/model form), and acpx --model for cursor, devin, and
+# acp:<target>. Effort is one of minimal, low, medium, high, xhigh, max; a
+# harness rejects any level it does not implement. rovodev exposes no mechanism
+# no-mistakes can set, so agent_config is refused for it; agent_args_override
 # remains an escape hatch only if your installed CLI build accepts a suitable flag.
 # agent_config:
 #   codex:

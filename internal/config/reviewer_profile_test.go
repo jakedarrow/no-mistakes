@@ -77,10 +77,15 @@ func TestReviewerSelectionResolvesAndRefusesAmbiguousRequests(t *testing.T) {
 	if _, err := global.ResolveReviewerProfile(pin); err == nil {
 		t.Fatal("ambiguous native override accepted")
 	}
-	for _, request := range []*agentcfg.ReviewerProfile{{Agent: "auto"}, {Agent: types.AgentAntigravity, Model: "model", Effort: agentcfg.EffortHigh}, {Agent: types.AgentCodex, Model: "https://secret@host/model"}} {
+	for _, request := range []*agentcfg.ReviewerProfile{{Agent: "auto"}, {Agent: types.AgentRovoDev, Model: "model", Effort: agentcfg.EffortHigh}, {Agent: types.AgentCodex, Model: "https://secret@host/model"}} {
 		if err := request.ValidateRequest(); err == nil {
 			t.Fatalf("invalid request accepted: %+v", request)
 		}
+	}
+	agyGlobal := &GlobalConfig{AgentConfig: map[string]agentcfg.Profile{"antigravity": {Model: "gemini-4-neon-high", Effort: agentcfg.EffortHigh}}}
+	agyPin, err := agyGlobal.ResolveReviewerProfile(&agentcfg.ReviewerProfile{Agent: types.AgentAntigravity})
+	if err != nil || agyPin.Model != "gemini-4-neon-high" || agyPin.Effort != agentcfg.EffortHigh {
+		t.Fatalf("resolve antigravity reviewer: %+v %v", agyPin, err)
 	}
 }
 

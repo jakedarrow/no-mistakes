@@ -51,6 +51,7 @@ func TestNewWithOptions_ProfileReachesEachHarnessArgv(t *testing.T) {
 		{types.AgentGrok, []string{"--model", "some-model", "--reasoning-effort", "high"}},
 		{types.AgentCopilot, []string{"--model", "some-model", "--effort", "high"}},
 		{types.AgentPi, []string{"--model", "some-model", "--thinking", "high"}},
+		{types.AgentAntigravity, []string{"--model", "some-model", "--effort", "high"}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.agent), func(t *testing.T) {
@@ -90,27 +91,27 @@ func TestNewWithOptions_RawOverrideKeepsWinning(t *testing.T) {
 	}
 }
 
-// TestNewWithOptions_AntigravityModelOnly: agy maps the model knob to --model
-// (effort stays refused, see TestNewWithOptions_RefusesUnmappableKnob), and a
-// raw agent_args_override --model still wins without a second --model.
-func TestNewWithOptions_AntigravityModelOnly(t *testing.T) {
-	ag, err := NewWithOptions(types.AgentAntigravity, "agy", nil, Options{Profile: agentcfg.Profile{Model: "gemini-3.8-flash-medium"}})
+// TestNewWithOptions_AntigravityModelAndEffort: agy maps model and effort to
+// --model and --effort, and raw agent_args_override pins still win without
+// duplicating flags.
+func TestNewWithOptions_AntigravityModelAndEffort(t *testing.T) {
+	ag, err := NewWithOptions(types.AgentAntigravity, "agy", nil, Options{Profile: agentcfg.Profile{Model: "gemini-4-neon-high", Effort: agentcfg.EffortHigh}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ag.Close()
-	if got, want := nativeExtraArgs(t, ag), []string{"--model", "gemini-3.8-flash-medium"}; !reflect.DeepEqual(got, want) {
+	if got, want := nativeExtraArgs(t, ag), []string{"--model", "gemini-4-neon-high", "--effort", "high"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("extraArgs = %v, want %v", got, want)
 	}
 
 	raw := []string{"--model", "gemini-4-hydrogen-medium"}
-	ag2, err := NewWithOptions(types.AgentAntigravity, "agy", raw, Options{Profile: agentcfg.Profile{Model: "gemini-3.8-flash-medium"}})
+	ag2, err := NewWithOptions(types.AgentAntigravity, "agy", raw, Options{Profile: agentcfg.Profile{Model: "gemini-4-neon-high", Effort: agentcfg.EffortHigh}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ag2.Close()
-	if got := nativeExtraArgs(t, ag2); !reflect.DeepEqual(got, raw) {
-		t.Fatalf("extraArgs = %v, want the raw pin alone %v", got, raw)
+	if got, want := nativeExtraArgs(t, ag2), []string{"--model", "gemini-4-hydrogen-medium", "--effort", "high"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("extraArgs = %v, want %v", got, want)
 	}
 }
 
@@ -171,7 +172,7 @@ func TestNewWithOptions_RefusesUnmappableKnob(t *testing.T) {
 		profile agentcfg.Profile
 	}{
 		{types.AgentRovoDev, agentcfg.Profile{Model: "x"}},
-		{types.AgentAntigravity, agentcfg.Profile{Effort: agentcfg.EffortHigh}},
+		{types.AgentRovoDev, agentcfg.Profile{Effort: agentcfg.EffortHigh}},
 		{types.AgentCursor, agentcfg.Profile{Effort: agentcfg.EffortHigh}},
 		{types.AgentDevin, agentcfg.Profile{Effort: agentcfg.EffortHigh}},
 		{types.AgentDevin, agentcfg.Profile{Model: "gpt-6-luna-medium", Effort: agentcfg.EffortLow}},

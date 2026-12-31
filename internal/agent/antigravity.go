@@ -345,10 +345,15 @@ func (a *antigravityAgent) runOnce(ctx context.Context, opts RunOpts, useStdin b
 
 	text := pp.finalText()
 	res, err := finalizeTextResult("antigravity", text, opts.JSONSchema, pp.usage)
-	if res != nil && pp.sessionID != "" {
-		res.SessionID = pp.sessionID
-		res.Provider = "antigravity"
-		res.Resumed = requestedSession != "" && requestedSession == pp.sessionID
+	if res != nil {
+		if pp.model != "" {
+			res.Model = pp.model
+		}
+		if pp.sessionID != "" {
+			res.SessionID = pp.sessionID
+			res.Provider = "antigravity"
+			res.Resumed = requestedSession != "" && requestedSession == pp.sessionID
+		}
 	}
 	emitAgentExited(opts, "antigravity", pid, err)
 	return res, err
@@ -359,6 +364,7 @@ type antigravityParser struct {
 
 	streamText   string
 	sessionID    string
+	model        string
 	structured   string
 	response     string
 	usage        TokenUsage
@@ -376,6 +382,7 @@ type agyStreamEvent struct {
 }
 
 type agyInitData struct {
+	Model string   `json:"model"`
 	CWD   string   `json:"cwd"`
 	Tools []string `json:"tools"`
 }
@@ -492,7 +499,9 @@ func (p *antigravityParser) parse(ctx context.Context, r io.Reader) error {
 
 		switch event.Event {
 		case "init":
-			// Nothing beyond the top-level conversation identity.
+			if event.Init != nil && event.Init.Model != "" {
+				p.model = event.Init.Model
+			}
 		case "step_update":
 			step := event.StepUpdate
 			if step == nil {

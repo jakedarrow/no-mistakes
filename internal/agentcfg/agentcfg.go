@@ -299,13 +299,11 @@ var harnesses = map[types.AgentName]harness{
 	// that takes no model parameter, so it has no mechanism no-mistakes can
 	// set; both knobs are refused rather than emitted and silently ignored.
 	types.AgentRovoDev: {model: unsupported(), effort: unsupported()},
-	// agy takes `--model` (listed in `agy --help`; honoured in headless -p
-	// runs since agy 1.1.10, and an unresolvable id hard-fails since 1.1.2).
-	// Its `--effort` is not mapped: model ids already carry an effort suffix
-	// and the combination is untested.
+	// agy takes `--model` and `--effort` (listed in `agy --help`; honoured in
+	// headless -p runs, and an unresolvable model id hard-fails).
 	types.AgentAntigravity: {
 		model:  knob{mechanism: MechanismArgs, args: flagArgs("--model"), pinned: flagPinned("--model")},
-		effort: unsupported(),
+		effort: knob{mechanism: MechanismArgs, args: flagArgs("--effort"), pinned: flagPinned("--effort")},
 	},
 }
 

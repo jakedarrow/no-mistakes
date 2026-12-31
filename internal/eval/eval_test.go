@@ -830,7 +830,6 @@ func TestParseCandidateRequiresAgentAndModel(t *testing.T) {
 		"claude,model=sonnet,temperature=0",
 		"claude,model=sonnet,effort=turbo",
 		"rovodev,model=x",
-		"antigravity,model=x,effort=high",
 		"opencode,model=gpt-5",
 		"cursor,model=gpt-5,effort=high",
 		"nope,model=x",
@@ -839,8 +838,8 @@ func TestParseCandidateRequiresAgentAndModel(t *testing.T) {
 			t.Errorf("ParseCandidate(%q) succeeded, want error", input)
 		}
 	}
-	if c, err := ParseCandidate("antigravity,model=gemini-4-hydrogen-medium"); err != nil || c.Agent != types.AgentAntigravity {
-		t.Fatalf("ParseCandidate(antigravity model) = %#v, %v, want accepted", c, err)
+	if c, err := ParseCandidate("antigravity,model=gemini-4-neon-high,effort=high"); err != nil || c.Agent != types.AgentAntigravity || c.Effort != agentcfg.EffortHigh {
+		t.Fatalf("ParseCandidate(antigravity model+effort) = %#v, %v, want accepted", c, err)
 	}
 	candidate, err := ParseCandidate(" codex,model=gpt-5.4 ")
 	if err != nil {

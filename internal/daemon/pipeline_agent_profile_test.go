@@ -17,8 +17,8 @@ import (
 // silently dropped into a review nobody can reproduce.
 func TestNewPipelineAgent_ThreadsTheAgentProfile(t *testing.T) {
 	cfg := &config.Config{
-		Agent:       types.AgentAntigravity,
-		AgentConfig: map[string]agentcfg.Profile{"antigravity": {Effort: agentcfg.EffortHigh}},
+		Agent:       types.AgentCursor,
+		AgentConfig: map[string]agentcfg.Profile{"cursor": {Effort: agentcfg.EffortHigh}},
 	}
 	_, _, err := newPipelineAgent(context.Background(), cfg, t.TempDir(), fakeLookPath, runenv.Overlay{}, nil)
 	if err == nil {

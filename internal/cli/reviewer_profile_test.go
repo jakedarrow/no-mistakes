@@ -91,7 +91,7 @@ func TestReviewerSelectionFlagsPushOptionsAndStatus(t *testing.T) {
 }
 
 func TestReviewerSelectionUnsupportedHarnessesRefusedByName(t *testing.T) {
-	for _, harness := range []string{"cursor", "devin", "acp:custom", "rovodev", "antigravity"} {
+	for _, harness := range []string{"cursor", "devin", "acp:custom", "rovodev"} {
 		t.Run(harness, func(t *testing.T) {
 			for _, tuning := range [][]string{nil, {"--reviewer-model", "gpt-5"}, {"--reviewer-effort", "high"}, {"--reviewer-model", "gpt-5", "--reviewer-effort", "high"}} {
 				for _, cmd := range []*cobra.Command{newAxiRunCmd(), newRerunCmd()} {
@@ -106,6 +106,15 @@ func TestReviewerSelectionUnsupportedHarnessesRefusedByName(t *testing.T) {
 				}
 			}
 		})
+	}
+	for _, cmd := range []*cobra.Command{newAxiRunCmd(), newRerunCmd()} {
+		if err := cmd.ParseFlags([]string{"--reviewer", "antigravity", "--reviewer-model", "gemini-4-neon-high", "--reviewer-effort", "high"}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := reviewerFromFlags(cmd)
+		if err != nil || got == nil || got.Agent != "antigravity" || got.Model != "gemini-4-neon-high" || got.Effort != agentcfg.EffortHigh {
+			t.Fatalf("%s antigravity reviewer: got %+v, err=%v", cmd.Name(), got, err)
+		}
 	}
 }
 

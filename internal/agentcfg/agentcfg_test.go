@@ -21,8 +21,7 @@ func TestNativeArgsMapsEachHarnessToItsOwnSpelling(t *testing.T) {
 		{types.AgentGrok, []string{"--model", "some-model", "--reasoning-effort", "low"}},
 		{types.AgentCopilot, []string{"--model", "some-model", "--effort", "low"}},
 		{types.AgentPi, []string{"--model", "some-model", "--thinking", "low"}},
-		// agy maps the model knob only; effort is refused by Validate, not emitted.
-		{types.AgentAntigravity, []string{"--model", "some-model"}},
+		{types.AgentAntigravity, []string{"--model", "some-model", "--effort", "low"}},
 	}
 	for _, tt := range tests {
 		t.Run(string(tt.agent), func(t *testing.T) {
@@ -164,6 +163,13 @@ func TestNativeArgsDefersToRawOverride(t *testing.T) {
 			want:    nil,
 		},
 		{
+			name:    "antigravity effort pinned by flag",
+			agent:   types.AgentAntigravity,
+			profile: Profile{Model: "gemini-4-neon-high", Effort: EffortHigh},
+			raw:     []string{"--effort", "xhigh"},
+			want:    []string{"--model", "gemini-4-neon-high"},
+		},
+		{
 			name:    "unrelated raw args never suppress a knob",
 			agent:   types.AgentClaude,
 			profile: Profile{Model: "sonnet", Effort: EffortHigh},
@@ -239,7 +245,6 @@ func TestValidateRefusesUnmappableKnobs(t *testing.T) {
 	}{
 		{types.AgentRovoDev, Profile{Model: "x"}, "cannot express model"},
 		{types.AgentRovoDev, Profile{Effort: EffortHigh}, "cannot express effort"},
-		{types.AgentAntigravity, Profile{Effort: EffortHigh}, "cannot express effort"},
 		{types.AgentOpenCode, Profile{Model: "gpt-5"}, "provider/model"},
 		{"nope", Profile{Model: "x"}, "unknown agent"},
 	}
@@ -275,7 +280,7 @@ func TestValidateAcceptsExpressibleProfiles(t *testing.T) {
 		{types.AgentDevin, Profile{Model: "gpt-6-luna-medium"}},
 		{types.AgentRovoDev, Profile{}},
 		{types.AgentAntigravity, Profile{}},
-		{types.AgentAntigravity, Profile{Model: "gemini-3.8-flash-medium"}},
+		{types.AgentAntigravity, Profile{Model: "gemini-4-neon-high", Effort: EffortHigh}},
 		{"nope", Profile{}},
 	}
 	for _, tt := range tests {
