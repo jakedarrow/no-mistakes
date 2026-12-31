@@ -118,6 +118,28 @@ func TestReviewerSelectionUnsupportedHarnessesRefusedByName(t *testing.T) {
 	}
 }
 
+func TestReviewerHelpListsEveryPinnableHarness(t *testing.T) {
+	const documented = "antigravity, claude, codex, copilot, grok, opencode, pi"
+	for _, tc := range []struct {
+		cmd  *cobra.Command
+		want []string
+	}{
+		{newAxiRunCmd(), []string{"Supported reviewer pins: " + documented + ".", "explicit reviewer harness (" + documented + ")"}},
+		{newRerunCmd(), []string{"explicit reviewer harness (" + documented + ")"}},
+	} {
+		var out bytes.Buffer
+		tc.cmd.SetOut(&out)
+		if err := tc.cmd.Help(); err != nil {
+			t.Fatal(err)
+		}
+		for _, want := range tc.want {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("%s help missing %q:\n%s", tc.cmd.Name(), want, out.String())
+			}
+		}
+	}
+}
+
 func TestReviewerSelectionBadFlagsRefuseWithoutLeakingInput(t *testing.T) {
 	for _, args := range [][]string{
 		{"--reviewer="}, {"--reviewer-model", "reviewer"},
