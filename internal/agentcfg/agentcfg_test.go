@@ -165,9 +165,9 @@ func TestNativeArgsDefersToRawOverride(t *testing.T) {
 		{
 			name:    "antigravity effort pinned by flag",
 			agent:   types.AgentAntigravity,
-			profile: Profile{Model: "gemini-4-neon-high", Effort: EffortHigh},
+			profile: Profile{Model: "gemini-4-neon", Effort: EffortHigh},
 			raw:     []string{"--effort", "xhigh"},
-			want:    []string{"--model", "gemini-4-neon-high"},
+			want:    []string{"--model", "gemini-4-neon"},
 		},
 		{
 			name:    "unrelated raw args never suppress a knob",
@@ -347,7 +347,9 @@ func TestSplitProviderModel(t *testing.T) {
 func TestServedMatchesRequested(t *testing.T) {
 	tests := []struct {
 		name           string
+		agent          types.AgentName
 		requested      string
+		effort         Effort
 		served         string
 		servedProvider string
 		want           bool
@@ -363,11 +365,20 @@ func TestServedMatchesRequested(t *testing.T) {
 		{name: "bare request matches despite contradictory provider metadata", requested: "grok-4.6", served: "xai/grok-4.6", servedProvider: "openai", want: true},
 		{name: "meta contributor model matches across provider sidecars", requested: "meta/muse-spark-1.3-contributor", served: "meta/muse-spark-1.3-contributor", servedProvider: "different-sidecar", want: true},
 		{name: "multi-segment model ids compare final segment", requested: "openrouter/meta-llama/llama-3", served: "meta-llama/llama-3", servedProvider: "openrouter", want: true},
+		{name: "antigravity base id and effort match the suffixed id", agent: types.AgentAntigravity, requested: "gemini-4-neon", effort: EffortHigh, served: "gemini-4-neon-high", want: true},
+		{name: "antigravity base id and effort match the echoed base id", agent: types.AgentAntigravity, requested: "gemini-4-neon", effort: EffortHigh, served: "gemini-4-neon", want: true},
+		{name: "antigravity base id alone matches its default effort", agent: types.AgentAntigravity, requested: "gemini-4-neon", served: "gemini-4-neon-high", want: true},
+		{name: "antigravity display label matches its echo", agent: types.AgentAntigravity, requested: "Gemini Neon (High)", served: "Gemini Neon (High)", want: true},
+		{name: "antigravity base id at another effort", agent: types.AgentAntigravity, requested: "gemini-4-neon", effort: EffortLow, served: "gemini-4-neon-high", want: false},
+		{name: "antigravity suffixed id at another effort", agent: types.AgentAntigravity, requested: "gemini-4-neon-low", served: "gemini-4-neon-high", want: false},
+		{name: "antigravity sibling model is not an effort suffix", agent: types.AgentAntigravity, requested: "gemini-pro-orchestrator", served: "gemini-pro-orchestrator-neon", want: false},
+		{name: "effort suffix is not an identity for other harnesses", agent: types.AgentPi, requested: "gemini-4-neon", effort: EffortHigh, served: "gemini-4-neon-high", want: false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := ServedMatchesRequested(tt.requested, tt.served, tt.servedProvider); got != tt.want {
-				t.Fatalf("ServedMatchesRequested(%q, %q, %q) = %v, want %v", tt.requested, tt.served, tt.servedProvider, got, tt.want)
+			requested := Profile{Model: tt.requested, Effort: tt.effort}
+			if got := ServedMatchesRequested(tt.agent, requested, tt.served, tt.servedProvider); got != tt.want {
+				t.Fatalf("ServedMatchesRequested(%q, %q, %q, %q) = %v, want %v", tt.agent, requested, tt.served, tt.servedProvider, got, tt.want)
 			}
 		})
 	}

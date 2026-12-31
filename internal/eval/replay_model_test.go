@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/kunchenguid/no-mistakes/internal/agentcfg"
 	"github.com/kunchenguid/no-mistakes/internal/types"
 )
 
@@ -127,5 +128,77 @@ func installFakePiJSONL(t *testing.T, fakeDir, reply string) {
 	}
 	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestReplayAntigravityModelIdentityAndIsolation(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the agy stand-in is a POSIX shell script")
+	}
+	ctx := context.Background()
+	p, sourceDB, run, _, _ := setupCapturedRun(t, ctx)
+	defer sourceDB.Close()
+
+	fakeDir := t.TempDir()
+	t.Setenv("AGY_TEST_DIR", fakeDir)
+	t.Setenv("NM_HOME", p.Root())
+	script := `#!/bin/sh
+[ "$1" = "--version" ] && { echo 1.6.7; exit 0; }
+printf '%s' "$NM_HOME" > "$AGY_TEST_DIR/nm_home"
+cat >/dev/null
+cat <<'EOF'
+{"event":"init","conversation_id":"c1","init":{"model":"gemini-4-neon-high"}}
+{"event":"result","result":{"conversation_id":"c1","status":"SUCCESS","structured_output":` + piReviewOutput + `}}
+EOF
+`
+	if err := os.WriteFile(filepath.Join(fakeDir, "agy"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", fakeDir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	store, err := Open(p.EvalDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer store.Close()
+	if _, err := Capture(ctx, store, p, sourceDB, run.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, tt := range []struct {
+		name          string
+		model         string
+		effort        agentcfg.Effort
+		wantCompleted bool
+	}{
+		{name: "base id with effort", model: "gemini-4-neon", effort: agentcfg.EffortHigh, wantCompleted: true},
+		{name: "suffixed id", model: "gemini-4-neon-high", wantCompleted: true},
+		{name: "different effort", model: "gemini-4-neon", effort: agentcfg.EffortLow},
+		{name: "different model", model: "gemini-4-hydrogen", effort: agentcfg.EffortHigh},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, evaluations, err := Replay(ctx, store, ReplayOptions{
+				Set:       "all",
+				Candidate: Candidate{Agent: types.AgentAntigravity, Model: tt.model, Effort: tt.effort},
+				Repeats:   1,
+			})
+			if len(evaluations) != 1 {
+				t.Fatalf("evaluations = %#v (err %v), want one", evaluations, err)
+			}
+			got := evaluations[0]
+			if tt.wantCompleted && (err != nil || got.Status != "completed") {
+				t.Fatalf("status = %q error = %q (err %v), want completed", got.Status, got.Error, err)
+			}
+			if !tt.wantCompleted && (err == nil || !strings.Contains(got.Error, `candidate served model "gemini-4-neon-high"`)) {
+				t.Fatalf("evaluation = %#v (err %v), want a served-model mismatch", got, err)
+			}
+			home, err := os.ReadFile(filepath.Join(fakeDir, "nm_home"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(home) == 0 || string(home) == p.Root() {
+				t.Fatalf("replayed agy ran with NM_HOME %q, want an isolated root", home)
+			}
+		})
 	}
 }

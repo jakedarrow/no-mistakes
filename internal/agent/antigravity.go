@@ -45,7 +45,7 @@ func (a *antigravityAgent) SupportsSessionProvider(provider string) bool {
 }
 
 func (a *antigravityAgent) Run(ctx context.Context, opts RunOpts) (*Result, error) {
-	useStdin, version := a.supportsStdinPrompt(ctx, opts.CWD)
+	useStdin, version := a.supportsStdinPrompt(ctx, opts)
 	if !useStdin {
 		emitLifecycle(opts, LifecycleEvent{
 			Agent:   "antigravity",
@@ -73,6 +73,8 @@ type agyVersionEntry struct {
 	version       string
 }
 
+var agyVersionProbeTimeout = 10 * time.Second
+
 var agyStdinMinVersion = [3]int{1, 1, 15}
 
 var agySemverPattern = regexp.MustCompile(`\d+\.\d+\.\d+`)
@@ -88,7 +90,9 @@ func agyArgvFallbackMessage(version string) string {
 // mtime, and size, so an in-place upgrade is probed again) and reports whether
 // stdin stream-json prompt delivery is supported. Only a parsed version
 // >= 1.1.15 selects stdin; a failed probe or unparseable output selects argv.
-func (a *antigravityAgent) supportsStdinPrompt(ctx context.Context, cwd string) (bool, string) {
+// A probe that timed out, was killed, or never started says nothing about the
+// binary, so it selects argv for this turn only and is not cached.
+func (a *antigravityAgent) supportsStdinPrompt(ctx context.Context, opts RunOpts) (bool, string) {
 	bin := a.bin
 	if bin == "" {
 		bin = "agy"
@@ -103,15 +107,18 @@ func (a *antigravityAgent) supportsStdinPrompt(ctx context.Context, cwd string) 
 		return entry.supportsStdin, entry.version
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	probeCtx, cancel := context.WithTimeout(ctx, agyVersionProbeTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(probeCtx, bin, "--version")
-	cmd.Dir = cwd
-	cmd.Env = a.gitSafeEnv(cwd)
+	cmd.Dir = opts.CWD
+	cmd.Env = a.gitSafeEnv(opts.CWD, opts.Env)
 	shellenv.ConfigureShellCommand(cmd)
 	out, err := shellenv.OutputShellCommand(cmd)
-	if err != nil && ctx.Err() != nil {
-		return false, "unknown"
+	if err != nil {
+		var exitErr *exec.ExitError
+		if probeCtx.Err() != nil || !errors.As(err, &exitErr) || exitErr.ExitCode() < 0 {
+			return false, "unknown"
+		}
 	}
 
 	entry := agyVersionEntry{version: "unknown"}
@@ -295,7 +302,7 @@ func (a *antigravityAgent) runOnce(ctx context.Context, opts RunOpts, useStdin b
 		// early-child-exit, cancellation, and WaitDelay cleanup paths.
 		cmd.Stdin = bytes.NewReader(stdinPrompt)
 	}
-	cmd.Env = a.gitSafeEnv(opts.CWD)
+	cmd.Env = a.gitSafeEnv(opts.CWD, opts.Env)
 	shellenv.ConfigureShellCommand(cmd)
 
 	started, err := startNativeAgentCommand(cmd, nativeAgentActivityObserver(opts, "antigravity"), opts.RequireCompletedChildren)
@@ -320,7 +327,7 @@ func (a *antigravityAgent) runOnce(ctx context.Context, opts RunOpts, useStdin b
 		stderrWG.Wait()
 		retErr := fmt.Errorf("antigravity parse events: %w", err)
 		emitAgentExited(opts, "antigravity", pid, retErr)
-		return failedResult(pp.usage, pp.sessionID), retErr
+		return pp.failedResult(), retErr
 	}
 
 	waitErr := started.wait()
@@ -330,21 +337,24 @@ func (a *antigravityAgent) runOnce(ctx context.Context, opts RunOpts, useStdin b
 		if stderr != "" {
 			retErr := fmt.Errorf("antigravity exited: %w: %s", waitErr, stderr)
 			emitAgentExited(opts, "antigravity", pid, retErr)
-			return failedResult(pp.usage, pp.sessionID), retErr
+			return pp.failedResult(), retErr
 		}
 		retErr := fmt.Errorf("antigravity exited: %w", waitErr)
 		emitAgentExited(opts, "antigravity", pid, retErr)
-		return failedResult(pp.usage, pp.sessionID), retErr
+		return pp.failedResult(), retErr
 	}
 
 	if pp.errorMessage != "" {
 		retErr := fmt.Errorf("antigravity reported error: %s", pp.errorMessage)
 		emitAgentExited(opts, "antigravity", pid, retErr)
-		return failedResult(pp.usage, pp.sessionID), retErr
+		return pp.failedResult(), retErr
 	}
 
 	text := pp.finalText()
 	res, err := finalizeTextResult("antigravity", text, opts.JSONSchema, pp.usage)
+	if res == nil {
+		res = pp.failedResult()
+	}
 	if res != nil {
 		if pp.model != "" {
 			res.Model = pp.model
@@ -371,6 +381,18 @@ type antigravityParser struct {
 	errorMessage string
 }
 
+func (p *antigravityParser) failedResult() *Result {
+	res := failedResult(p.usage, p.sessionID)
+	if p.model == "" {
+		return res
+	}
+	if res == nil {
+		res = &Result{}
+	}
+	res.Model = p.model
+	return res
+}
+
 // Typed view of `agy --output-format stream-json`. One JSON object per line;
 // every event names the conversation serving it.
 type agyStreamEvent struct {
@@ -381,6 +403,9 @@ type agyStreamEvent struct {
 	Result         *agyResultData `json:"result,omitempty"`
 }
 
+// agyInitData's Model echoes the --model value as given (observed on agy
+// 1.6.7: base name, effort-suffixed id, or display label) and is absent when
+// agy runs on its default model.
 type agyInitData struct {
 	Model string   `json:"model"`
 	CWD   string   `json:"cwd"`

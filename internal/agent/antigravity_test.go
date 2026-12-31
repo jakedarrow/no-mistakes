@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestAntigravityAgent_BuildArgs(t *testing.T) {
@@ -1186,19 +1187,153 @@ func TestAntigravityAgent_InPlaceUpgradeIsProbedAgain(t *testing.T) {
 	}
 }
 
-func TestAntigravityParser_CapturesInitModel(t *testing.T) {
-	stream := `
-{"event": "init", "conversation_id": "conv-neon", "init": {"model": "gemini-4-neon-high", "cwd": "/tmp"}}
-{"event": "result", "result": {"conversation_id": "conv-neon", "status": "SUCCESS", "response": "OK"}}
+func TestAntigravityAgent_RunReportsServedModel(t *testing.T) {
+	const (
+		initLine  = `{"event": "init", "conversation_id": "conv-neon", "init": {"model": "gemini-4-neon-high", "cwd": "/tmp"}}`
+		usageLine = `{"event": "step_update", "step_update": {"usage": {"input_tokens": 10, "output_tokens": 5}}}`
+	)
+	schema := json.RawMessage(`{"type":"object","properties":{"ok":{"type":"boolean"}},"required":["ok"]}`)
+	for _, tc := range []struct {
+		name    string
+		lines   []string
+		exit    int
+		schema  json.RawMessage
+		wantErr string
+	}{
+		{name: "success", lines: []string{initLine, `{"event": "result", "result": {"status": "SUCCESS", "response": "OK"}}`}},
+		{name: "agy-reported error", lines: []string{initLine, usageLine, `{"event": "result", "result": {"status": "ERROR", "error": "bad request"}}`}, wantErr: "bad request"},
+		{name: "non-zero exit", lines: []string{initLine}, exit: 1, wantErr: "antigravity exited"},
+		{name: "no output and no usage", lines: []string{initLine, `{"event": "result", "result": {"status": "SUCCESS"}}`}, wantErr: "no text output"},
+		{name: "schema miss without usage", lines: []string{initLine, `{"event": "result", "result": {"status": "SUCCESS", "response": "prose"}}`}, schema: schema, wantErr: "output parse"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := &antigravityAgent{bin: writeFakeAgy(t, t.TempDir(), tc.lines, tc.exit)}
+			result, err := a.Run(context.Background(), RunOpts{Prompt: "do work", CWD: t.TempDir(), JSONSchema: tc.schema})
+			if tc.wantErr == "" && err != nil {
+				t.Fatalf("Run() error = %v", err)
+			}
+			if tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)) {
+				t.Fatalf("Run() error = %v, want %q", err, tc.wantErr)
+			}
+			if result == nil {
+				t.Fatal("Run() result = nil, want the served model")
+			}
+			if result.Model != "gemini-4-neon-high" || result.SessionID != "conv-neon" {
+				t.Fatalf("model = %q session = %q, want gemini-4-neon-high and conv-neon", result.Model, result.SessionID)
+			}
+		})
+	}
+}
+
+func TestAntigravityAgent_InvocationEnvReachesProbeAndTurn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture is Unix-only")
+	}
+	dir := t.TempDir()
+	t.Setenv("AGY_TEST_DIR", dir)
+	t.Setenv("NM_HOME", "/ambient")
+	bin := filepath.Join(dir, "agy")
+	script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  printf '%s' "$NM_HOME" > "$AGY_TEST_DIR/probe_home"
+  echo 1.1.15
+  exit 0
+fi
+printf '%s' "$NM_HOME" > "$AGY_TEST_DIR/turn_home"
+cat > /dev/null
+echo '{"event":"result","result":{"status":"SUCCESS","response":"done"}}'
 `
-	p := &antigravityParser{}
-	if err := p.parse(context.Background(), bytes.NewBufferString(stream)); err != nil {
-		t.Fatalf("parse() error = %v", err)
+	if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	if p.model != "gemini-4-neon-high" {
-		t.Fatalf("p.model = %q, want %q", p.model, "gemini-4-neon-high")
+	a := &antigravityAgent{bin: bin}
+	if _, err := a.Run(context.Background(), RunOpts{Prompt: "p", CWD: dir, Env: []string{"NM_HOME=/isolated"}}); err != nil {
+		t.Fatalf("Run() error = %v", err)
 	}
-	if p.sessionID != "conv-neon" {
-		t.Fatalf("p.sessionID = %q, want %q", p.sessionID, "conv-neon")
+	for _, name := range []string{"probe_home", "turn_home"} {
+		got, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(got) != "/isolated" {
+			t.Errorf("%s = %q, want the invocation's /isolated", name, got)
+		}
+	}
+}
+
+func TestAntigravityAgent_InconclusiveProbeIsRetriedNextTurn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture is Unix-only")
+	}
+	defaultTimeout := agyVersionProbeTimeout
+	for _, tc := range []struct {
+		name       string
+		firstProbe string
+		timeout    time.Duration
+	}{
+		{name: "timed out", firstProbe: "sleep 30", timeout: 200 * time.Millisecond},
+		{name: "killed", firstProbe: "kill -9 $$", timeout: defaultTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("AGY_TEST_DIR", dir)
+			bin := filepath.Join(dir, "agy")
+			script := `#!/bin/sh
+if [ "$1" = "--version" ]; then
+  if [ ! -e "$AGY_TEST_DIR/recovered" ]; then ` + tc.firstProbe + `; fi
+  echo 1.1.15
+  exit 0
+fi
+printf '%s\n' "$@" > "$AGY_TEST_DIR/argv.txt"
+cat > /dev/null
+echo '{"event":"result","result":{"status":"SUCCESS","response":"done"}}'
+`
+			if err := os.WriteFile(bin, []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			a := &antigravityAgent{bin: bin}
+
+			t.Cleanup(func() { agyVersionProbeTimeout = defaultTimeout })
+			agyVersionProbeTimeout = tc.timeout
+			if fallbacks := runAgyCollectingFallbacks(t, a, dir); len(fallbacks) != 1 {
+				t.Fatalf("inconclusive probe: fallback events = %d, want 1", len(fallbacks))
+			}
+			if argv := readAgyArgv(t, dir); !strings.Contains(argv, "--print review prompt") {
+				t.Fatalf("inconclusive probe argv = %q, want argv delivery", argv)
+			}
+
+			agyVersionProbeTimeout = defaultTimeout
+			if err := os.WriteFile(filepath.Join(dir, "recovered"), nil, 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if fallbacks := runAgyCollectingFallbacks(t, a, dir); len(fallbacks) != 0 {
+				t.Fatalf("recovered probe: fallback events = %d, want 0", len(fallbacks))
+			}
+			if argv := readAgyArgv(t, dir); !strings.Contains(argv, "--input-format stream-json") {
+				t.Fatalf("recovered probe argv = %q, want stdin delivery", argv)
+			}
+		})
+	}
+}
+
+func TestAntigravityAgent_ProbeStartFailureIsRetriedNextTurn(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("shell fixture is Unix-only")
+	}
+	dir := t.TempDir()
+	t.Setenv("AGY_TEST_DIR", dir)
+	bin := writeFakeAgyWithVersion(t, dir, "agy 1.1.15")
+	if err := os.Chmod(bin, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	a := &antigravityAgent{bin: bin}
+	if _, err := a.Run(context.Background(), RunOpts{Prompt: "p", CWD: dir}); err == nil {
+		t.Fatal("Run() succeeded with a binary that cannot start")
+	}
+	if err := os.Chmod(bin, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if fallbacks := runAgyCollectingFallbacks(t, a, dir); len(fallbacks) != 0 {
+		t.Fatalf("fallback events = %d, want 0 once agy can start", len(fallbacks))
 	}
 }

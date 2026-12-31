@@ -104,13 +104,13 @@ func TestNewWithOptions_AntigravityModelAndEffort(t *testing.T) {
 		t.Fatalf("extraArgs = %v, want %v", got, want)
 	}
 
-	raw := []string{"--model", "gemini-4-hydrogen-medium"}
+	raw := []string{"--model", "gemini-4-hydrogen-high"}
 	ag2, err := NewWithOptions(types.AgentAntigravity, "agy", raw, Options{Profile: agentcfg.Profile{Model: "gemini-4-neon-high", Effort: agentcfg.EffortHigh}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer ag2.Close()
-	if got, want := nativeExtraArgs(t, ag2), []string{"--model", "gemini-4-hydrogen-medium", "--effort", "high"}; !reflect.DeepEqual(got, want) {
+	if got, want := nativeExtraArgs(t, ag2), []string{"--model", "gemini-4-hydrogen-high", "--effort", "high"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("extraArgs = %v, want %v", got, want)
 	}
 }

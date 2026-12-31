@@ -599,7 +599,7 @@ func (m *RunManager) proveCarriedAgent(ctx context.Context, source *db.Run, cfg 
 					continue
 				}
 				model = agentcfg.EffectiveModel(name, expected.AgentProfileFor(name), expected.AgentArgsFor(name))
-				if model != "" && inv.Model != "" && !strings.Contains(inv.Model, model) && !agentcfg.ServedMatchesRequested(model, inv.Model, "") {
+				if model != "" && inv.Model != "" && !strings.Contains(inv.Model, model) && !agentcfg.ServedMatchesRequested(name, agentcfg.Profile{Model: model}, inv.Model, "") {
 					mismatch = fmt.Errorf("carried step %s ran %s on model %s, but the effective model for %s is now %s; rerun the pipeline instead", inv.StepName, inv.Agent, inv.Model, inv.Agent, model)
 					continue
 				}

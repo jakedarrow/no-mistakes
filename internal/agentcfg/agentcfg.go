@@ -248,8 +248,11 @@ func SplitProviderModel(model string) (provider, id string, ok bool) {
 
 // ServedMatchesRequested reports whether an adapter's served model is the same
 // model identity the operator requested. Identity is the final path segment of
-// the model id; provider metadata is never compared.
-func ServedMatchesRequested(requested, served, servedProvider string) bool {
+// the model id; provider metadata is never compared. Antigravity names one
+// model either by base id plus effort or by an effort-suffixed id, so there a
+// base id also matches its own suffixed spelling at the requested effort, or at
+// any effort when none was requested.
+func ServedMatchesRequested(name types.AgentName, requested Profile, served, servedProvider string) bool {
 	modelName := func(model string) string {
 		model = strings.TrimSpace(model)
 		if slash := strings.LastIndexByte(model, '/'); slash >= 0 {
@@ -258,9 +261,26 @@ func ServedMatchesRequested(requested, served, servedProvider string) bool {
 		return model
 	}
 
-	requestedName := modelName(requested)
+	requestedName := modelName(requested.Model)
 	servedName := modelName(served)
-	return requestedName != "" && requestedName == servedName
+	if requestedName == "" {
+		return false
+	}
+	if requestedName == servedName {
+		return true
+	}
+	if name != types.AgentAntigravity {
+		return false
+	}
+	suffix, found := strings.CutPrefix(servedName, requestedName+"-")
+	if !found {
+		return false
+	}
+	if requested.Effort != "" {
+		return suffix == string(requested.Effort)
+	}
+	effort, err := ParseEffort(suffix)
+	return err == nil && effort != ""
 }
 
 // harnesses is the whole mapping. Every native flag here was read off the

@@ -151,6 +151,8 @@ A candidate is `agent,model=<model>[,effort=<level>]`. The fields are the same h
 
 When a harness reports the model it served, replay verifies the model name against the requested candidate. Only the final segment after `/` is compared; provider metadata and preceding path segments are ignored. For example, Pi may report model `grok-4.6` and provider `xai` for a candidate requested as `openai/grok-4.6`. That is a match, while a different model name fails the replay. Keep the provider-qualified candidate rather than reducing it to a bare-model workaround.
 
+Antigravity can name one model as a base id plus effort or as an effort-suffixed id, so a candidate `antigravity,model=gemini-4-neon,effort=high` also matches a reported `gemini-4-neon-high`, but not `gemini-4-neon-low`. `agy` normally repeats the requested model name, so for Antigravity a match confirms what was requested, not which model `agy` resolved it to.
+
 Effort is part of the candidate identity, so `codex,model=gpt-5.4,effort=low` and `codex,model=gpt-5.4,effort=high` are reported as two candidates rather than collapsing into one.
 
 The replay restores each case into a fresh temporary bare gate and worktree, then invokes only the existing Review step. Branch-base resolution uses the captured default-branch commit restored as a local remote-tracking ref, without fetching an upstream remote. A case pool therefore needs no configured remote to replay. Push, PR, CI, test, lint, document, and fix loops are outside this subject under test.
