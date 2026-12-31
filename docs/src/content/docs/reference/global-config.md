@@ -1452,7 +1452,8 @@ commit:
 ```
 
 `{{.Agent}}` and `{{.Model}}` come from agent output, so each is cut to its first whitespace-separated token, reduced to letters, digits, and `-_.:/`, and limited to 64 bytes; a value with nothing left renders as `unknown`.
-Claude, Codex, Grok, and Pi report the model they served; other agents render `unknown`.
+Claude, Codex, Grok, and Pi report the model they served. Antigravity repeats the `--model` value it was given, and renders `unknown` when no model is configured. Other agents render `unknown`.
+For Antigravity, configure a model id such as `gemini-4-neon-high` rather than a display label: the first-token cut above turns `Gemini Neon (High)` into `Gemini`.
 Every entry must render to a `Key: value` line that git recognizes as a trailer.
 The key must be literal: an entry starts with its full `Key: ` prefix as plain text, and placeholders are allowed only in the value after it, so `{{.Agent}}-assisted: yes` is rejected.
 Entries are limited to 1,024 bytes and 16 placeholders, the list to 16 entries, and the same template restrictions and unsafe-character rules as `commit.fix_message` apply.
