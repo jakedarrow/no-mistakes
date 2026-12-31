@@ -177,8 +177,10 @@ func agyVersionAtLeast(v, min [3]int) bool {
 }
 
 func (a *antigravityAgent) buildArgs(prompt, schemaPath, sessionID string, useStdin bool) []string {
-	// Antigravity has strict flag parsing: only --print=/--print, --input-format,
-	// --json-schema, --output-format. We append user extraArgs before the strict ones.
+	// Append user extraArgs (including mapped --model/--effort) before
+	// no-mistakes' managed flags (--conversation, --dangerously-skip-permissions,
+	// --print-timeout, --print=/--print, --input-format, --json-schema,
+	// --output-format).
 	//
 	// On agy >= 1.1.15, the prompt never rides argv: one argv element is capped
 	// by the OS (Linux MAX_ARG_STRLEN, 128 KiB), so a large review or fix prompt
